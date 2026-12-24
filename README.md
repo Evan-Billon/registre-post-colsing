@@ -10,9 +10,10 @@ MVP construit à partir du PRD v0.2 (23/12/2026).
 
 | PRD | Implémentation |
 |---|---|
-| Création de dossier, rôles, invitations | Dossier au closing ; invitations par lien (cabinet, avocat, acquéreur, cédant, expert-comptable) |
-| Dépôt des documents | PDF, DOCX, TXT ; chiffrés en AES-256-GCM avant stockage ; empreinte SHA-256 au journal |
-| Extraction assistée | Claude (`claude-opus-5-5`, sortie structurée) si `ANTHROPIC_API_KEY` est défini, sinon heuristique locale sans IA |
+| Création de dossier | **On dépose le protocole, tout est extrait** : parties, société cédée, date de closing, prix et toutes les échéances. Saisie manuelle possible |
+| Rôles, invitations | Invitations par lien (cabinet, avocat, acquéreur, cédant, expert-comptable) |
+| Dépôt des documents | PDF, DOCX, TXT par glisser-déposer ; l'extraction démarre dès le dépôt (sauf pièces justificatives) ; chiffrés en AES-256-GCM ; empreinte SHA-256 au journal |
+| Extraction assistée | Claude (`claude-opus-5-5`, sortie structurée, lit aussi les PDF scannés) si `ANTHROPIC_API_KEY` est défini, sinon heuristique locale sans IA (PDF texte uniquement) |
 | Validation humaine obligatoire | Chaque proposition est relue face à l'extrait source, corrigée puis validée ; les alertes ne s'activent qu'après validation |
 | Registre | Responsable, bénéficiaire, montant ou formule, échéance, statut (à venir, en cours, notifiée, contestée, soldée, expirée) |
 | Alertes J-90, J-30, J-7, jour J | Cron quotidien Vercel ; destinataires filtrables par rôle ; aucune alerte envoyée en double (contrainte d'unicité) |
@@ -25,7 +26,9 @@ MVP construit à partir du PRD v0.2 (23/12/2026).
 
 ## Tester en local
 
-Prérequis : Node.js 20 ou plus récent. Pas besoin de Docker ni de Postgres : en local, la base est un Postgres embarqué (PGlite) stocké dans `.data/`.
+Prérequis : Node.js 20 ou plus récent. Pas besoin de Docker ni de Postgres : en local, la base est un Postgres embarqué (PGlite).
+
+Les données locales (base et documents chiffrés) sont dans `.data/`, sauf si le projet est dans un dossier synchronisé (OneDrive, Dropbox, Google Drive, iCloud). Dans ce cas, elles vont dans `~/.registre-post-closing` : la synchro verrouille les fichiers de la base et l'empêche de redémarrer. `DATA_DIR` permet de choisir un autre emplacement.
 
 ```bash
 npm install
@@ -34,8 +37,8 @@ npm run dev       # http://localhost:3000
 ```
 
 1. Créez un espace cabinet sur `/inscription`.
-2. Cliquez sur **Charger un dossier de démonstration** : un dossier avec un protocole fictif, des obligations validées à différentes échéances et une proposition à valider.
-3. Dans **Documents**, lancez **Extraire les clauses** sur le protocole, puis validez les propositions dans **Registre**.
+2. **Nouveau dossier** : déposez le PDF du protocole. Le dossier est créé avec ses parties, sa date de closing et toutes ses échéances, proposées dans **Registre** pour validation.
+3. Ou cliquez sur **Charger un dossier de démonstration** : un dossier fictif avec des obligations à différentes échéances.
 4. Sur le portefeuille, **Lancer les alertes maintenant** simule le cron quotidien. Sans clé Resend, les e-mails ne partent pas mais sont visibles dans **E-mails envoyés**.
 5. Dans **Journal de preuve**, vérifiez la chaîne d'intégrité et exportez le PDF.
 
@@ -47,7 +50,7 @@ npm run typecheck
 npm run build
 ```
 
-Pour repartir d'une base vide : arrêtez le serveur et supprimez le dossier `.data/`.
+Pour repartir d'une base vide : arrêtez le serveur et supprimez le dossier de données (`.data/` ou `~/.registre-post-closing`).
 
 ### Activer l'extraction par Claude
 
@@ -90,6 +93,8 @@ L'extraction envoie le document à l'API Anthropic. Les fallbacks côté serveur
 
 - La clé de chiffrement est unique pour toute l'instance (pas de clé par cabinet ni de KMS).
 - Pas de réinitialisation de mot de passe ni de double authentification.
+- Sur Vercel, une requête ne peut pas dépasser 4,5 Mo : un protocole plus lourd (annexes scannées) est refusé avec un message explicite. Pour lever la limite, il faudra un envoi direct vers Vercel Blob depuis le navigateur.
+- Sans clé Anthropic, l'heuristique ne lit que les PDF contenant du texte, pas les scans, et peut manquer des clauses rédigées autrement. Pour un usage réel, l'extraction assistée est nécessaire.
 - Le cron de Vercel Hobby passe une fois par jour. C'est suffisant pour des alertes J-x, mais un échec n'est rattrapé que le lendemain : prévoir un monitoring du cron.
 - L'heuristique locale est volontairement prudente (confiance « faible ») : elle sert de démonstration hors ligne, pas de substitut à l'extraction assistée.
 - Le schéma SQL est créé par `src/lib/db/bootstrap.ts`. Pour le faire évoluer, ajoutez des instructions idempotentes et incrémentez `SCHEMA_VERSION`.

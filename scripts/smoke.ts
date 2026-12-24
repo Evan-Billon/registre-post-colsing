@@ -6,6 +6,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 
 const dir = mkdtempSync(path.join(tmpdir(), "registre-smoke-"));
+process.env.DATA_DIR = dir;
 process.env.PGLITE_DIR = path.join(dir, "db");
 process.env.AUTH_SECRET ??= "smoke-secret-smoke-secret-smoke-secret";
 process.env.FILE_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
@@ -41,10 +42,15 @@ async function main() {
   const dossierId = await createDemoDossier(db, user);
   console.log("✓ dossier de démo créé");
 
-  const props = heuristicExtract({
+  const { dossier: info, proposals: props } = heuristicExtract({
     filename: "p.txt", mime: "text/plain", content: Buffer.from(""), text: demoProtocol("2026-06-01"),
-    closingDate: "2026-06-01", parties: { acquirer: "A", seller: "C", target: "T" },
+    closingDate: null, parties: { acquirer: null, seller: null, target: null },
   });
+  assert.equal(info.closingDate, "2026-06-01", "date de closing lue dans le document");
+  assert.equal(info.seller, "M. Jean Dupont");
+  assert.equal(info.acquirer, "Holding Martin Invest SAS");
+  assert.equal(info.targetCompany, "Dupont Industrie SAS");
+  console.log(`✓ dossier lu dans le protocole : ${info.name} · ${info.seller} → ${info.acquirer} · closing ${info.closingDate}`);
   const types = new Set(props.map((p) => p.type));
   for (const t of ["earn_out", "sequestre", "gap", "non_concurrence", "accompagnement", "credit_vendeur", "ajustement_prix"]) {
     assert.ok(types.has(t as never), `type ${t} détecté`);
@@ -52,6 +58,28 @@ async function main() {
   assert.ok(props.some((p) => p.dueDate === "2027-06-01" && p.type === "sequestre"), "séquestre closing + 12 mois");
   assert.ok(props.some((p) => p.dueDate === "2027-06-30" && p.type === "earn_out"), "earn-out date explicite");
   console.log(`✓ heuristique : ${props.length} propositions, types ${[...types].join(", ")}`);
+
+  // Import complet depuis un vrai PDF : crée le dossier et extrait les clauses.
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const pdfDoc = await PDFDocument.create();
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  let page = pdfDoc.addPage([595, 842]);
+  let y = 800;
+  for (const line of demoProtocol("2026-03-15").split("\n")) {
+    const chunks = line.match(/.{1,95}(\s|$)/g) ?? [""];
+    for (const c of chunks) {
+      if (y < 50) { page = pdfDoc.addPage([595, 842]); y = 800; }
+      page.drawText(c.trimEnd().replace(/[«»]/g, '"'), { x: 40, y, size: 9, font });
+      y -= 13;
+    }
+  }
+  const pdfBytes = await pdfDoc.save();
+  const { importDossierFromFile } = await import("../src/lib/extraction");
+  const imported = await importDossierFromFile(db, user, new File([new Uint8Array(pdfBytes)], "protocole.pdf", { type: "application/pdf" }));
+  const [impDossier] = await db.select().from(schema.dossiers).where(eq(schema.dossiers.id, imported.dossierId));
+  assert.equal(impDossier.closingDate, "2026-03-15");
+  assert.ok(imported.count >= 8, `propositions importées (${imported.count})`);
+  console.log(`✓ import PDF : dossier « ${impDossier.name} », closing ${impDossier.closingDate}, ${imported.count} propositions, manquant : ${imported.missing.join(", ") || "rien"}`);
 
   const [doc] = await db.select().from(schema.documents).where(eq(schema.documents.dossierId, dossierId));
   const res = await runExtraction(db, doc.id, user);

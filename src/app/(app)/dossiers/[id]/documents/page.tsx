@@ -2,11 +2,10 @@ import { desc, eq } from "drizzle-orm";
 import { requireDossierAccess } from "@/lib/access";
 import { schema } from "@/lib/db";
 import { formatDateTime } from "@/lib/dates";
-import { DOCUMENT_KINDS, DOCUMENT_KIND_LABELS, label } from "@/lib/labels";
+import { DOCUMENT_KIND_LABELS, label } from "@/lib/labels";
 import { extractionMode } from "@/lib/extraction";
-import { ActionForm, SubmitButton } from "@/components/forms";
+import { PdfDropzone } from "@/components/pdf-dropzone";
 import { ExtractButton } from "@/components/extract-button";
-import { uploadDocument } from "@/app/actions/dossier";
 
 export const dynamic = "force-dynamic";
 
@@ -28,22 +27,9 @@ export default async function DocumentsPage({ params }: { params: Promise<{ id: 
       <section className="card lg:col-span-1">
         <h2 className="h2">Déposer un document</h2>
         <p className="mb-4 text-sm text-muted">
-          Protocole, GAP, pacte, avenants. Chiffré (AES-256-GCM) avant stockage ; son empreinte SHA-256 est inscrite au journal.
+          Protocole, GAP, pacte, avenants : les clauses datées sont extraites dès le dépôt. Chiffré (AES-256-GCM) avant stockage ; empreinte SHA-256 inscrite au journal.
         </p>
-        <ActionForm action={uploadDocument} className="space-y-3" resetOnSuccess>
-          <input type="hidden" name="dossierId" value={id} />
-          <div>
-            <label className="lbl">Type</label>
-            <select name="kind" className="input">
-              {DOCUMENT_KINDS.map((k) => <option key={k} value={k}>{DOCUMENT_KIND_LABELS[k]}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="lbl">Fichier (PDF, DOCX, TXT, 20 Mo max.)</label>
-            <input type="file" name="file" className="input" required accept=".pdf,.docx,.txt,application/pdf" />
-          </div>
-          <SubmitButton pendingText="Chiffrement et dépôt…">Déposer</SubmitButton>
-        </ActionForm>
+        <PdfDropzone mode="upload" dossierId={id} withKind title="Déposez un document" />
         <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-muted">
           Mode d&apos;extraction actuel : <strong>{mode === "claude" ? "assistée par Claude" : "heuristique locale (sans IA)"}</strong>.
           {mode !== "claude" && " Définissez ANTHROPIC_API_KEY pour l'extraction assistée."} Dans tous les cas, chaque clause doit être validée à la main.

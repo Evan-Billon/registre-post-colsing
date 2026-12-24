@@ -1,6 +1,6 @@
 import { addDays, addMonths, isISODate } from "../dates";
 import { TYPE_LABELS, type ObligationType } from "../labels";
-import type { ExtractionInput, Proposal } from "./types";
+import type { DossierInfo, ExtractionInput, ExtractionResult, Proposal } from "./types";
 
 // Extraction locale sans IA : repère les clauses par mots-clés et calcule les
 // dates explicites ou relatives au closing. Volontairement prudente : tout est
@@ -52,7 +52,22 @@ function splitParagraphs(text: string): { ref: string | null; body: string }[] {
   return out;
 }
 
-function findDates(body: string, closing: string): { date: string; rule: string }[] {
+function parseExplicitDate(s: string): string | null {
+  const m1 = s.match(/\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b/);
+  if (m1) {
+    const iso = `${m1[3]}-${pad(+m1[2])}-${pad(+m1[1])}`;
+    if (isISODate(iso)) return iso;
+  }
+  const m2 = s.match(/\b(1er|\d{1,2})\s+(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)\s+(\d{4})\b/i);
+  if (m2) {
+    const month = MONTHS[m2[2].toLowerCase()];
+    const iso = `${m2[3]}-${pad(month)}-${pad(m2[1] === "1er" ? 1 : +m2[1])}`;
+    if (month && isISODate(iso)) return iso;
+  }
+  return null;
+}
+
+function findDates(body: string, closing: string | null): { date: string; rule: string }[] {
   const found: { date: string; rule: string }[] = [];
   for (const m of body.matchAll(/\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b/g)) {
     const iso = `${m[3]}-${pad(+m[2])}-${pad(+m[1])}`;
@@ -65,7 +80,7 @@ function findDates(body: string, closing: string): { date: string; rule: string 
     if (month && isISODate(iso)) found.push({ date: iso, rule: `date explicite « ${m[0]} »` });
   }
   const anchored = /(compter|suivant|apr[èe]s|post[ée]rieure?)[^.]{0,60}(r[ée]alisation|closing|cession|transfert)/i.test(body);
-  if (anchored) {
+  if (anchored && closing) {
     const re = /(?:([a-zé-]+)\s*)?\(?(\d{1,3})?\)?\s*(mois|ans?|ann[ée]es?|jours?)\b/gi;
     for (const m of body.matchAll(re)) {
       const n = m[2] ? +m[2] : m[1] ? WORD_NUMBERS[m[1].toLowerCase()] : undefined;
@@ -93,13 +108,41 @@ function findAmount(body: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function heuristicExtract(input: ExtractionInput): Proposal[] {
+const clean = (v: string | undefined) => v?.replace(/\s+/g, " ").replace(/^[\s:,-]+|[\s,;.-]+$/g, "").trim() || null;
+
+/** Lecture prudente des parties, de la date de closing et du prix. */
+export function heuristicDossierInfo(text: string): DossierInfo {
+  const flat = text.replace(/\s+/g, " ");
+  const closingSentence = flat.match(/(?:date de r[ée]alisation|date de closing|date de cession|date de transfert)[^.]{0,80}/i)?.[0];
+  const rawTarget = clean(flat.match(/(?:actions|parts sociales|titres) de la soci[ée]t[ée]\s+([A-ZÀ-Ü][\wÀ-ÿ&' .-]{2,60}?(?:SAS|SARL|SA|SASU|SNC|EURL)\b)/i)?.[1])
+    ?? clean(flat.match(/soci[ée]t[ée]\s+([A-ZÀ-Ü][\wÀ-ÿ&' .-]{2,60}?(?:SAS|SARL|SA|SASU|SNC|EURL)\b)/)?.[1]);
+  // Raison sociale en capitales : « DUPONT INDUSTRIE SAS » devient « Dupont Industrie SAS ».
+  const target = rawTarget && rawTarget === rawTarget.toUpperCase()
+    ? rawTarget.replace(/[A-ZÀ-Ü]+/g, (w) => (/^(SAS|SARL|SA|SASU|SNC|EURL)$/.test(w) ? w : w[0] + w.slice(1).toLowerCase()))
+    : rawTarget;
+  const seller = clean(flat.match(/ENTRE\s*:?\s*(.{3,90}?)\s*\((?:ci-apr[èe]s )?(?:le|la|les) [«"]\s*C[ée]dants?/i)?.[1]);
+  const acquirer = clean(flat.match(/\bET\s*:?\s*(.{3,90}?)\s*\((?:ci-apr[èe]s )?(?:l'|le |la |les )[«"]?\s*(?:Acqu[ée]reur|Cessionnaire)/i)?.[1]);
+  const priceMatch = flat.match(/prix (?:de cession|d'acquisition|global)[^.]{0,60}?(\d{1,3}(?:[\s.\u00a0\u202f]\d{3})+|\d+)(?:,\d+)?\s*(?:€|euros)/i);
+  const priceEur = priceMatch ? Number(priceMatch[1].replace(/[\s.\u00a0\u202f]/g, "")) : null;
+  return {
+    name: target ? `Cession ${target.replace(/\s+(SAS|SARL|SA|SASU|SNC|EURL)$/i, "")}` : null,
+    targetCompany: target,
+    acquirer,
+    seller,
+    closingDate: closingSentence ? parseExplicitDate(closingSentence) : null,
+    priceEur: Number.isFinite(priceEur) ? priceEur : null,
+  };
+}
+
+export function heuristicExtract(input: ExtractionInput): ExtractionResult {
+  const dossier = heuristicDossierInfo(input.text);
+  const closing = input.closingDate ?? dossier.closingDate;
   const out: Proposal[] = [];
   for (const { ref, body } of splitParagraphs(input.text)) {
     const match = TYPE_PATTERNS.find(([, re]) => re.test(body));
     if (!match) continue;
     const [type] = match;
-    const dates = findDates(body, input.closingDate);
+    const dates = findDates(body, closing);
     const amount = findAmount(body);
     const excerpt = body.length > 700 ? `${body.slice(0, 700)}…` : body;
     const base = {
@@ -131,5 +174,5 @@ export function heuristicExtract(input: ExtractionInput): Proposal[] {
       });
     }
   }
-  return out;
+  return { dossier, proposals: out };
 }

@@ -7,6 +7,7 @@ import { TYPE_LABELS, label } from "@/lib/labels";
 import { ConfidenceBadge, DueBadge, StatusBadge } from "@/components/badges";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { ObligationFields } from "@/components/obligation-fields";
+import { PdfDropzone } from "@/components/pdf-dropzone";
 import { rejectObligation, validateObligation } from "@/app/actions/obligation";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,13 @@ export default async function RegistrePage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="space-y-8">
+      {all.length === 0 && (
+        <section className="card">
+          <h2 className="h2">Déposez le protocole</h2>
+          <p className="mb-4 text-sm text-muted">Toutes les échéances datées sont extraites automatiquement, puis proposées ici pour validation.</p>
+          <PdfDropzone mode="upload" dossierId={id} />
+        </section>
+      )}
       {pending.length > 0 && (
         <section className="space-y-4">
           <div>
@@ -79,13 +87,13 @@ export default async function RegistrePage({ params }: { params: Promise<{ id: s
             </p>
           </div>
           <div className="flex gap-2">
-            <Link href={`/dossiers/${id}/documents`} className="btn-secondary">Extraire depuis un document</Link>
+            <Link href={`/dossiers/${id}/documents`} className="btn-secondary">Ajouter un document</Link>
             {canEdit && <Link href={`/dossiers/${id}/obligations/nouvelle`} className="btn-primary">Saisie manuelle</Link>}
           </div>
         </div>
         {validated.length === 0 ? (
           <p className="px-5 py-6 text-sm text-muted">
-            Aucune obligation validée. Déposez le protocole dans « Documents » puis lancez l&apos;extraction, ou utilisez la saisie manuelle.
+            Aucune obligation validée pour l&apos;instant.
           </p>
         ) : (
           <table className="tbl mt-3">

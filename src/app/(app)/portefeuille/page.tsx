@@ -6,6 +6,7 @@ import { daysBetween, formatEur, todayISO } from "@/lib/dates";
 import { CLOSED_STATUSES, TYPE_LABELS, label, type ObligationStatus } from "@/lib/labels";
 import { DueBadge, StatusBadge } from "@/components/badges";
 import { ActionForm, SubmitButton } from "@/components/forms";
+import { PdfDropzone } from "@/components/pdf-dropzone";
 import { createDemo, runAlertsNow } from "@/app/actions/dossier";
 
 export const dynamic = "force-dynamic";
@@ -81,9 +82,10 @@ export default async function PortefeuillePage() {
       {dossiers.length === 0 && (
         <div className="card text-center">
           <p className="h2">Aucun dossier pour l&apos;instant</p>
-          <p className="mt-1 text-sm text-muted">Créez votre premier dossier au closing, ou explorez un dossier de démonstration.</p>
+          <p className="mt-1 text-sm text-muted">Déposez un protocole de cession : le dossier et toutes ses échéances sont extraits automatiquement.</p>
+          <div className="mx-auto mt-4 max-w-lg text-left"><PdfDropzone mode="import" title="Déposez le protocole de cession (PDF)" /></div>
           <div className="mt-4 flex justify-center gap-2">
-            <Link href="/dossiers/nouveau" className="btn-primary">Créer un dossier</Link>
+            <Link href="/dossiers/nouveau" className="btn-secondary">Saisie manuelle</Link>
             <form action={createDemo}>
               <SubmitButton className="btn-secondary" pendingText="Création…">Charger un dossier de démonstration</SubmitButton>
             </form>

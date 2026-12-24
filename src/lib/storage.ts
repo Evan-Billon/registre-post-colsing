@@ -2,6 +2,7 @@ import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { decrypt, encrypt } from "./crypto";
+import { dataDir } from "./data-dir";
 
 
 function useBlob() {
@@ -21,7 +22,7 @@ export async function storeEncrypted(key: string, plain: Buffer): Promise<string
     return `blob:${key}`;
   }
   if (process.env.VERCEL) throw new Error("BLOB_READ_WRITE_TOKEN manquant : liez un store Vercel Blob au projet.");
-  const file = path.join(process.cwd(), ".data", "files", key);
+  const file = path.join(/*turbopackIgnore: true*/ dataDir(), "files", key);
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, payload);
   return `file:${key}`;
@@ -37,7 +38,7 @@ export async function readDecrypted(storageKey: string): Promise<Buffer> {
     if (!res || !res.stream) throw new Error("Document introuvable dans le stockage.");
     payload = Buffer.from(await new Response(res.stream).arrayBuffer());
   } else {
-    payload = await readFile(path.join(process.cwd(), ".data", "files", key));
+    payload = await readFile(path.join(/*turbopackIgnore: true*/ dataDir(), "files", key));
   }
   return decrypt(payload);
 }

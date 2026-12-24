@@ -34,7 +34,15 @@ async function createDb(): Promise<DB> {
     }
     const { PGlite } = await import("@electric-sql/pglite");
     const { drizzle } = await import("drizzle-orm/pglite");
-    const dir = process.env.PGLITE_DIR || "./.data/pglite";
+    const { dataDir, ensureWritable, migrateLegacyData } = await import("../data-dir");
+    migrateLegacyData();
+    const dir = process.env.PGLITE_DIR || `${dataDir()}/pglite`;
+    // Un arrêt brutal du serveur (Ctrl+C, terminal fermé) laisse un verrou postmaster.pid
+    // périmé. PGlite tourne dans ce processus et Next.js interdit deux serveurs de dev sur
+    // le même projet : on peut le retirer. Postgres rejoue ensuite son WAL au démarrage.
+    const { rmSync } = await import("node:fs");
+    rmSync(/*turbopackIgnore: true*/ `${dir}/postmaster.pid`, { force: true });
+    ensureWritable(dir);
     const client = new PGlite(dir);
     await client.waitReady;
     db = drizzle({ client, schema });

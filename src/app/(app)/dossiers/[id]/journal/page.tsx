@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 const TYPE_LABELS: Record<string, string> = {
   dossier_cree: "Dossier",
   dossier_statut: "Dossier",
+  dossier_modifie: "Dossier",
   document_depose: "Document",
   document_consulte: "Accès",
   extraction: "Extraction",

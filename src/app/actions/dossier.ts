@@ -9,7 +9,6 @@ import { appendJournal } from "@/lib/journal";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/env";
 import { randomToken } from "@/lib/crypto";
-import { storeDocument } from "@/lib/documents";
 import { isISODate } from "@/lib/dates";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/labels";
 import { createDemoDossier } from "@/lib/demo";
@@ -128,20 +127,6 @@ export async function removeMember(fd: FormData) {
   revalidatePath(`/dossiers/${dossierId}/membres`);
 }
 
-export async function uploadDocument(_: FormState, fd: FormData): Promise<FormState> {
-  try {
-    const dossierId = str(fd, "dossierId");
-    const { user } = await requireDossierAccess(dossierId);
-    const file = fd.get("file");
-    if (!(file instanceof File)) throw new Error("Aucun fichier sélectionné.");
-    const doc = await storeDocument(dossierId, file, str(fd, "kind"), user);
-    revalidatePath(`/dossiers/${dossierId}/documents`);
-    return { ok: `« ${doc.filename} » déposé et chiffré.` };
-  } catch (e) {
-    return errorState(e);
-  }
-}
-
 export async function closeDossier(fd: FormData) {
   const dossierId = str(fd, "dossierId");
   const { user, dossier, db } = await requireDossierAccess(dossierId, { edit: true });
@@ -163,6 +148,45 @@ export async function runAlertsNow(_state: FormState, _fd: FormData): Promise<Fo
     const r = await runAlerts(db);
     revalidatePath("/", "layout");
     return { ok: `${r.examined} obligation(s) examinée(s), ${r.sent} alerte(s) et ${r.reminders} relance(s) envoyée(s).` };
+  } catch (e) {
+    return errorState(e);
+  }
+}
+
+export async function updateDossier(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const dossierId = str(fd, "dossierId");
+    const { user, dossier, db } = await requireDossierAccess(dossierId, { edit: true });
+    const next = {
+      name: str(fd, "name"),
+      targetCompany: str(fd, "targetCompany"),
+      acquirer: str(fd, "acquirer"),
+      seller: str(fd, "seller"),
+      closingDate: str(fd, "closingDate"),
+      priceEur: optNum(fd, "priceEur"),
+      notes: optStr(fd, "notes"),
+    };
+    if (!next.name || !next.targetCompany || !next.acquirer || !next.seller) throw new Error("Nom, société cédée, acquéreur et cédant sont obligatoires.");
+    if (!isISODate(next.closingDate)) throw new Error("Date de closing invalide.");
+    const labels: Record<string, string> = {
+      name: "nom", targetCompany: "société cédée", acquirer: "acquéreur", seller: "cédant",
+      closingDate: "date de closing", priceEur: "prix", notes: "notes",
+    };
+    const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => (dossier[k] ?? null) !== (next[k] ?? null));
+    if (!changed.length) return { ok: "Aucune modification." };
+    await db.update(schema.dossiers).set(next).where(eq(schema.dossiers.id, dossierId));
+    await appendJournal(db, {
+      dossierId,
+      actor: user,
+      type: "dossier_modifie",
+      message: `Informations du dossier modifiées : ${changed
+        .filter((k) => k !== "notes")
+        .map((k) => `${labels[k]} « ${dossier[k] ?? "—"} » → « ${next[k] ?? "—"} »`)
+        .join(" ; ") || "notes"}.`,
+      data: { before: Object.fromEntries(changed.map((k) => [k, dossier[k]])), after: Object.fromEntries(changed.map((k) => [k, next[k]])) },
+    });
+    revalidatePath(`/dossiers/${dossierId}`, "layout");
+    return { ok: "Dossier mis à jour." };
   } catch (e) {
     return errorState(e);
   }
