@@ -14,8 +14,19 @@ type Holder = { db?: Promise<DB> };
 const g = globalThis as unknown as { __registreDb?: Holder };
 const holder: Holder = (g.__registreDb ??= {});
 
+/**
+ * URL Postgres. Vercel peut préfixer les variables d'une base liée (ex. STORAGE_DATABASE_URL,
+ * NEON_POSTGRES_URL) : on accepte toute variable *DATABASE_URL ou *POSTGRES_URL contenant
+ * une URL postgres. Les variantes « UNPOOLED » / « NON_POOLING » sont écartées.
+ */
 function databaseUrl(): string | undefined {
-  return process.env.DATABASE_URL || process.env.POSTGRES_URL || undefined;
+  const env = process.env;
+  const isPg = (v: string | undefined) => !!v && /^postgres(ql)?:\/\//.test(v);
+  for (const k of ["DATABASE_URL", "POSTGRES_URL"]) if (isPg(env[k])) return env[k];
+  const key = Object.keys(env)
+    .sort()
+    .find((k) => /(^|_)(DATABASE_URL|POSTGRES_URL)$/.test(k) && isPg(env[k]));
+  return key ? env[key] : undefined;
 }
 
 async function createDb(): Promise<DB> {
@@ -29,7 +40,8 @@ async function createDb(): Promise<DB> {
   } else {
     if (process.env.VERCEL) {
       throw new Error(
-        "DATABASE_URL manquant : sur Vercel, liez une base Postgres (Neon) au projet.",
+        "Base de données introuvable : aucune variable DATABASE_URL (ou *_DATABASE_URL) n'est définie pour ce déploiement. " +
+          "Dans Vercel : Storage > votre base Neon > Connect Project (cocher Production), puis Deployments > Redeploy.",
       );
     }
     const { PGlite } = await import("@electric-sql/pglite");
